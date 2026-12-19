@@ -1,4 +1,10 @@
 (() => {
+  const CONFIG = {
+    apiBase: "/api/v1",
+    defaultLimit: 50,
+    fallbackThumbnail: "/thumbnails/big-buck-bunny.svg",
+  };
+
   const STORAGE_KEYS = {
     accessToken: "vt_access_token",
     refreshToken: "vt_refresh_token",
@@ -8,6 +14,7 @@
     auth: ["Authentication", "Register, log in, refresh tokens, and manage your session."],
     profile: ["Profile & Channels", "Edit your account, upload images, look up channels, and check watch history."],
     videos: ["Videos", "Browse, publish, play, update, like, and comment on videos."],
+    subscriptions: ["Subscriptions", "Browse channels you subscribe to, view their profiles, and watch their latest videos."],
     tweets: ["Tweets", "Post short updates, edit/delete them, and toggle likes."],
     playlists: ["Playlists", "Organize videos into playlists and manage items."],
     dashboard: ["Dashboard", "Inspect channel analytics and manage all uploaded videos."],
@@ -18,6 +25,8 @@
     refreshToken: localStorage.getItem(STORAGE_KEYS.refreshToken) || "",
     user: null,
     selectedVideo: null,
+    selectedChannel: null,
+    subsActiveChannel: null,
     selectedPlaylistId: null,
   };
 
@@ -80,6 +89,9 @@
 
   async function api(path, options = {}) {
     const method = (options.method || "GET").toUpperCase();
+    const url = path.startsWith("http") || path.startsWith(CONFIG.apiBase)
+      ? path
+      : `${CONFIG.apiBase}${path}`;
     const headers = { ...(options.headers || {}) };
     if (state.accessToken) {
       headers.Authorization = `Bearer ${state.accessToken}`;
@@ -92,7 +104,7 @@
     }
 
     const start = performance.now();
-    const res = await fetch(path, {
+    const res = await fetch(url, {
       method,
       headers,
       body,
@@ -108,13 +120,20 @@
       payload = { raw: text };
     }
 
-    logInspector(method, path, res.status, durationMs, payload);
+    logInspector(method, url, res.status, durationMs, payload);
 
     if (!res.ok) {
       const msg = payload?.message || `Request failed (${res.status})`;
       throw new Error(msg);
     }
     return payload;
+  }
+
+  // Dynamic helper to toggle like on video ("v"), comment ("c"), or tweet ("t")
+  async function toggleLike(type, id) {
+    const res = await api(`/likes/toggle/${type}/${id}`, { method: "POST" });
+    toast(res.message);
+    return res;
   }
 
   function switchTab(tab) {
@@ -291,7 +310,7 @@
               alt: video.title || "Video thumbnail",
               onError: (e) => {
                 e.currentTarget.onerror = null;
-                e.currentTarget.src = "/thumbnails/big-buck-bunny.svg";
+                e.currentTarget.src = CONFIG.fallbackThumbnail;
               },
             })
           : el("div", { class: "video-thumb" }),
@@ -320,12 +339,12 @@
   }
 
   async function loadVideos(params = {}) {
-    const query = new URLSearchParams({ limit: "50" });
+    const query = new URLSearchParams({ limit: String(CONFIG.defaultLimit) });
     for (const [k, v] of Object.entries(params)) {
       if (v) query.set(k, v);
     }
     const qs = query.toString();
-    const res = await api(`/api/v1/videos${qs ? `?${qs}` : ""}`);
+    const res = await api(`/videos${qs ? `?${qs}` : ""}`);
     const videos = res.data?.videos || [];
     const grid = $("videos-grid");
     clear(grid);
@@ -376,10 +395,82 @@
         video.owner?.username ? `@${video.owner.username}` : video.owner || "—"
       }`;
 
+      await renderChannelBar(video);
       await loadComments(video._id);
       $("video-detail-card").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
       toast(err.message, "err");
+    }
+  }
+
+  function updateSubscribeButton(channel, isOwner) {
+    const btn = $("detail-subscribe-btn");
+    const subsEl = $("detail-owner-subs");
+    if (!channel) {
+      btn.textContent = "Subscribe";
+      btn.classList.remove("subscribed");
+      btn.disabled = true;
+      subsEl.textContent = "—";
+      return;
+    }
+    const count = Number(channel.subscribersCount) || 0;
+    subsEl.textContent = `@${channel.username} · ${count} subscriber${count === 1 ? "" : "s"}`;
+    if (isOwner) {
+      btn.textContent = "Your channel";
+      btn.classList.remove("subscribed");
+      btn.disabled = true;
+      return;
+    }
+    btn.disabled = false;
+    if (channel.isSubscribed) {
+      btn.textContent = "Subscribed";
+      btn.classList.add("subscribed");
+    } else {
+      btn.textContent = "Subscribe";
+      btn.classList.remove("subscribed");
+    }
+  }
+
+  async function renderChannelBar(video) {
+    const ownerObj = typeof video.owner === "object" && video.owner ? video.owner : null;
+    const ownerId = ownerObj?._id || (typeof video.owner === "string" ? video.owner : "");
+    const isOwner = Boolean(state.user?._id && ownerId && state.user._id === ownerId);
+
+    $("toggle-publish-btn").classList.toggle("hidden", !isOwner);
+    $("delete-video-btn").classList.toggle("hidden", !isOwner);
+    $("owner-update-section").classList.toggle("hidden", !isOwner);
+
+    const avatarEl = $("detail-owner-avatar");
+    const avatarUrl = safeUrl(ownerObj?.avatar);
+    if (avatarUrl) {
+      avatarEl.src = avatarUrl;
+      avatarEl.classList.remove("hidden");
+      avatarEl.style.cursor = ownerObj?.username ? "pointer" : "default";
+      avatarEl.onclick = ownerObj?.username
+        ? () => openChannelProfileInSubscriptions(ownerObj.username)
+        : null;
+    } else {
+      avatarEl.classList.add("hidden");
+      avatarEl.onclick = null;
+    }
+    const nameEl = $("detail-owner-name");
+    nameEl.textContent = ownerObj?.fullName || ownerObj?.username || "Creator";
+    nameEl.style.cursor = ownerObj?.username ? "pointer" : "default";
+    nameEl.onclick = ownerObj?.username
+      ? () => openChannelProfileInSubscriptions(ownerObj.username)
+      : null;
+    state.selectedChannel = null;
+
+    if (!ownerObj?.username) {
+      updateSubscribeButton(null, isOwner);
+      return;
+    }
+    try {
+      const chRes = await api(`/api/v1/users/c/${encodeURIComponent(ownerObj.username)}`);
+      state.selectedChannel = chRes.data;
+      updateSubscribeButton(state.selectedChannel, isOwner);
+    } catch {
+      updateSubscribeButton({ _id: ownerId, username: ownerObj.username, subscribersCount: 0, isSubscribed: false }, isOwner);
     }
   }
 
@@ -407,8 +498,7 @@
               text: "Like",
               onClick: async () => {
                 try {
-                  const likeRes = await api(`/api/v1/likes/toggle/c/${c._id}`, { method: "POST" });
-                  toast(likeRes.message);
+                  await toggleLike("c", c._id);
                 } catch (err) {
                   toast(err.message, "err");
                 }
@@ -482,8 +572,7 @@
               text: "Like",
               onClick: async () => {
                 try {
-                  const likeRes = await api(`/api/v1/likes/toggle/t/${t._id}`, { method: "POST" });
-                  toast(likeRes.message);
+                  await toggleLike("t", t._id);
                 } catch (err) {
                   toast(err.message, "err");
                 }
@@ -697,16 +786,196 @@
     }
   }
 
+  async function openChannelProfileInSubscriptions(username) {
+    if (!username) return;
+    switchTab("subscriptions");
+    try {
+      const chRes = await api(`/api/v1/users/c/${encodeURIComponent(username)}`);
+      const ch = chRes.data;
+      state.subsActiveChannel = ch;
+      const isOwner = Boolean(state.user?._id && ch._id && state.user._id === ch._id);
+
+      const card = $("subs-channel-detail");
+      card.classList.remove("hidden");
+      const cover = $("subs-profile-cover");
+      const coverUrl = safeUrl(ch.coverImage);
+      if (coverUrl) {
+        cover.src = coverUrl;
+        cover.classList.remove("hidden");
+      } else {
+        cover.classList.add("hidden");
+      }
+      const avatar = $("subs-profile-avatar");
+      const avatarUrl = safeUrl(ch.avatar);
+      if (avatarUrl) {
+        avatar.src = avatarUrl;
+        avatar.classList.remove("hidden");
+      } else {
+        avatar.classList.add("hidden");
+      }
+      $("subs-profile-name").textContent = ch.fullName || ch.username;
+      $("subs-profile-meta").textContent = `@${ch.username} · ${ch.subscribersCount ?? 0} subscribers · ${ch.channelsSubscribedToCount ?? 0} following`;
+
+      const toggleBtn = $("subs-profile-toggle-btn");
+      if (isOwner) {
+        toggleBtn.textContent = "Your channel";
+        toggleBtn.classList.remove("subscribed");
+        toggleBtn.disabled = true;
+      } else {
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = ch.isSubscribed ? "Subscribed" : "Subscribe";
+        toggleBtn.classList.toggle("subscribed", Boolean(ch.isSubscribed));
+      }
+
+      const vidGrid = $("subs-profile-videos");
+      clear(vidGrid);
+      const vidRes = await api(`/videos?userId=${encodeURIComponent(ch._id)}&limit=${CONFIG.defaultLimit}`);
+      const videos = vidRes.data?.videos || [];
+      if (!videos.length) {
+        vidGrid.appendChild(el("p", { class: "muted small", text: "This channel has no published videos yet." }));
+      } else {
+        for (const v of videos) vidGrid.appendChild(buildVideoCard(v, openVideoDetail));
+      }
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+
+  async function loadSubscriptionsTab() {
+    if (!state.user?._id) {
+      $("subs-channels-grid").replaceChildren(el("p", { class: "muted small", text: "Log in to see your subscribed channels." }));
+      $("subs-feed-grid").replaceChildren(el("p", { class: "muted small", text: "Log in to load videos from your subscriptions." }));
+      $("subs-feed-count").textContent = "";
+      return;
+    }
+
+    const channelsGrid = $("subs-channels-grid");
+    const feedGrid = $("subs-feed-grid");
+    const countEl = $("subs-feed-count");
+    clear(channelsGrid);
+    clear(feedGrid);
+
+    try {
+      const subRes = await api(`/api/v1/subscriptions/u/${state.user._id}`);
+      const rows = (subRes.data || []).filter((r) => r.channel && r.channel._id);
+
+      if (!rows.length) {
+        channelsGrid.appendChild(
+          el("p", {
+            class: "muted small",
+            text: "You haven't subscribed to any channels yet. Open a video and click Subscribe.",
+          })
+        );
+        feedGrid.appendChild(
+          el("p", {
+            class: "muted small",
+            text: "Videos from channels you subscribe to will appear here.",
+          })
+        );
+        countEl.textContent = "0 videos";
+        return;
+      }
+
+      for (const r of rows) {
+        const ch = r.channel;
+        const avatar = safeUrl(ch.avatar);
+        channelsGrid.appendChild(
+          el("article", { class: "channel-card" }, [
+            el("div", { class: "channel-card-head" }, [
+              avatar
+                ? el("img", { class: "avatar-sm", src: avatar, alt: ch.username || "channel" })
+                : el("div", { class: "avatar-sm" }),
+              el("div", {}, [
+                el("strong", { class: "small", text: ch.fullName || ch.username }),
+                el("span", { class: "muted tiny", text: `@${ch.username}` }),
+              ]),
+            ]),
+            el("div", { class: "btn-group" }, [
+              el("button", {
+                class: "btn btn-ghost btn-sm",
+                type: "button",
+                text: "View Profile",
+                onClick: () => openChannelProfileInSubscriptions(ch.username),
+              }),
+              el("button", {
+                class: "btn btn-subscribe subscribed btn-sm",
+                type: "button",
+                text: "Subscribed",
+                onClick: async () => {
+                  try {
+                    const toggleRes = await api(`/api/v1/subscriptions/c/${ch._id}`, { method: "POST" });
+                    toast(toggleRes.message);
+                    if (state.subsActiveChannel?._id === ch._id) {
+                      state.subsActiveChannel = null;
+                      $("subs-channel-detail").classList.add("hidden");
+                    }
+                    await loadSubscriptionsTab();
+                  } catch (err) {
+                    toast(err.message, "err");
+                  }
+                },
+              }),
+            ]),
+          ])
+        );
+      }
+
+      const feedResults = await Promise.all(
+        rows.map((r) =>
+          api(`/videos?userId=${encodeURIComponent(r.channel._id)}&limit=${CONFIG.defaultLimit}`).catch(() => ({
+            data: { videos: [] },
+          }))
+        )
+      );
+      const allVideos = feedResults
+        .flatMap((res) => res.data?.videos || [])
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+      countEl.textContent = `${allVideos.length} video${allVideos.length === 1 ? "" : "s"} from ${rows.length} channel${rows.length === 1 ? "" : "s"}`;
+      if (!allVideos.length) {
+        feedGrid.appendChild(
+          el("p", { class: "muted small", text: "Your subscribed channels have no published videos yet." })
+        );
+        return;
+      }
+      for (const v of allVideos) {
+        feedGrid.appendChild(buildVideoCard(v, openVideoDetail));
+      }
+    } catch (err) {
+      toast(err.message, "err");
+    }
+  }
+
   // Navigation
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
       switchTab(tab);
       if (tab === "videos" && state.accessToken) loadVideos().catch(() => {});
+      if (tab === "subscriptions" && state.user) loadSubscriptionsTab();
       if (tab === "dashboard" && state.accessToken) loadDashboard();
       if (tab === "tweets" && state.user) loadTweets(state.user._id).catch(() => {});
       if (tab === "playlists" && state.user) loadPlaylists(state.user._id).catch(() => {});
     });
+  });
+
+  $("refresh-subscriptions-btn").addEventListener("click", () => loadSubscriptionsTab());
+  $("subs-profile-close-btn").addEventListener("click", () => {
+    state.subsActiveChannel = null;
+    $("subs-channel-detail").classList.add("hidden");
+  });
+  $("subs-profile-toggle-btn").addEventListener("click", async () => {
+    const ch = state.subsActiveChannel;
+    if (!ch?._id) return;
+    try {
+      const res = await api(`/api/v1/subscriptions/c/${ch._id}`, { method: "POST" });
+      toast(res.message);
+      await openChannelProfileInSubscriptions(ch.username);
+      await loadSubscriptionsTab();
+    } catch (err) {
+      toast(err.message, "err");
+    }
   });
 
   // Inspector controls
@@ -1046,11 +1315,30 @@
     errBox.classList.remove("hidden");
   });
 
+  $("detail-subscribe-btn").addEventListener("click", async () => {
+    const channel = state.selectedChannel;
+    if (!channel?._id) return;
+    const btn = $("detail-subscribe-btn");
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/v1/subscriptions/c/${channel._id}`, { method: "POST" });
+      const nowSubscribed = Boolean(res.data?.isSubscribed);
+      channel.isSubscribed = nowSubscribed;
+      const currentCount = Number(channel.subscribersCount) || 0;
+      channel.subscribersCount = Math.max(0, currentCount + (nowSubscribed ? 1 : -1));
+      updateSubscribeButton(channel, false);
+      toast(res.message);
+      loadSubscriptionsTab().catch(() => {});
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, "err");
+    }
+  });
+
   $("toggle-video-like-btn").addEventListener("click", async () => {
     if (!state.selectedVideo) return;
     try {
-      const res = await api(`/api/v1/likes/toggle/v/${state.selectedVideo._id}`, { method: "POST" });
-      toast(res.message);
+      await toggleLike("v", state.selectedVideo._id);
     } catch (err) {
       toast(err.message, "err");
     }

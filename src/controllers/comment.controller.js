@@ -1,17 +1,13 @@
-import { isValidObjectId } from "mongoose"
 import mongoose from "mongoose"
 import {Comment} from "../models/comment.model.js"
 import {ApiError} from "../utils/ApiError.js"
 import {ApiResponse} from "../utils/ApiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
+import {assertValidId, getPaginationOptions} from "../utils/helpers.js"
 
 const getVideoComments = asyncHandler(async (req, res) => {
     const {videoId} = req.params
-    const {page = 1, limit = 10} = req.query
-
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
 
     const aggregate = Comment.aggregate([
         { $match: { video: new mongoose.Types.ObjectId(videoId) } },
@@ -30,11 +26,8 @@ const getVideoComments = asyncHandler(async (req, res) => {
         { $unwind: "$owner" }
     ])
 
-    const options = {
-        page: Math.max(Number(page), 1),
-        limit: Math.max(Number(limit), 1)
-    }
-    const result = await Comment.aggregatePaginate(aggregate, options)
+    const { page, limit } = getPaginationOptions(req.query)
+    const result = await Comment.aggregatePaginate(aggregate, { page, limit })
 
     return res
         .status(200)
@@ -43,11 +36,9 @@ const getVideoComments = asyncHandler(async (req, res) => {
 
 const addComment = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    const { content } = req.body
+    const { content } = req.body || {}
 
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
     if (!content?.trim()) {
         throw new ApiError(400, "Comment content is required")
     }
@@ -65,11 +56,9 @@ const addComment = asyncHandler(async (req, res) => {
 
 const updateComment = asyncHandler(async (req, res) => {
     const { commentId } = req.params
-    const { content } = req.body
+    const { content } = req.body || {}
 
-    if (!isValidObjectId(commentId)) {
-        throw new ApiError(400, "Invalid comment id")
-    }
+    assertValidId(commentId, "comment")
     if (!content?.trim()) {
         throw new ApiError(400, "Comment content is required")
     }
@@ -91,10 +80,7 @@ const updateComment = asyncHandler(async (req, res) => {
 
 const deleteComment = asyncHandler(async (req, res) => {
     const { commentId } = req.params
-
-    if (!isValidObjectId(commentId)) {
-        throw new ApiError(400, "Invalid comment id")
-    }
+    assertValidId(commentId, "comment")
 
     const comment = await Comment.findOneAndDelete({
         _id: commentId,

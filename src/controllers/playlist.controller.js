@@ -1,15 +1,16 @@
-import mongoose, {isValidObjectId} from "mongoose"
 import {Playlist} from "../models/playlist.model.js"
 import {ApiError} from "../utils/ApiError.js"
 import {ApiResponse} from "../utils/ApiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
+import {assertValidId, getMissingFields} from "../utils/helpers.js"
 
 
 const createPlaylist = asyncHandler(async (req, res) => {
-    const {name, description} = req.body
+    const {name, description} = req.body || {}
+    const missingFields = getMissingFields(req.body, ["name", "description"])
 
-    if (!name?.trim() || !description?.trim()) {
-        throw new ApiError(400, "Name and description are required")
+    if (missingFields.length) {
+        throw new ApiError(400, `Missing required fields: ${missingFields.join(", ")}`)
     }
 
     const playlist = await Playlist.create({
@@ -25,9 +26,7 @@ const createPlaylist = asyncHandler(async (req, res) => {
 
 const getUserPlaylists = asyncHandler(async (req, res) => {
     const {userId} = req.params
-    if (!isValidObjectId(userId)) {
-        throw new ApiError(400, "Invalid user id")
-    }
+    assertValidId(userId, "user")
 
     const playlists = await Playlist.find({ owner: userId })
         .populate("owner", "fullName username avatar")
@@ -40,9 +39,7 @@ const getUserPlaylists = asyncHandler(async (req, res) => {
 
 const getPlaylistById = asyncHandler(async (req, res) => {
     const {playlistId} = req.params
-    if (!isValidObjectId(playlistId)) {
-        throw new ApiError(400, "Invalid playlist id")
-    }
+    assertValidId(playlistId, "playlist")
 
     const playlist = await Playlist.findById(playlistId)
         .populate("owner", "fullName username avatar")
@@ -59,9 +56,8 @@ const getPlaylistById = asyncHandler(async (req, res) => {
 
 const addVideoToPlaylist = asyncHandler(async (req, res) => {
     const {playlistId, videoId} = req.params
-    if (!isValidObjectId(playlistId) || !isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid playlist or video id")
-    }
+    assertValidId(playlistId, "playlist")
+    assertValidId(videoId, "video")
 
     const playlist = await Playlist.findOneAndUpdate(
         { _id: playlistId, owner: req.user._id },
@@ -80,9 +76,8 @@ const addVideoToPlaylist = asyncHandler(async (req, res) => {
 
 const removeVideoFromPlaylist = asyncHandler(async (req, res) => {
     const {playlistId, videoId} = req.params
-    if (!isValidObjectId(playlistId) || !isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid playlist or video id")
-    }
+    assertValidId(playlistId, "playlist")
+    assertValidId(videoId, "video")
 
     const playlist = await Playlist.findOneAndUpdate(
         { _id: playlistId, owner: req.user._id },
@@ -102,9 +97,7 @@ const removeVideoFromPlaylist = asyncHandler(async (req, res) => {
 
 const deletePlaylist = asyncHandler(async (req, res) => {
     const {playlistId} = req.params
-    if (!isValidObjectId(playlistId)) {
-        throw new ApiError(400, "Invalid playlist id")
-    }
+    assertValidId(playlistId, "playlist")
 
     const playlist = await Playlist.findOneAndDelete({
         _id: playlistId,
@@ -122,12 +115,11 @@ const deletePlaylist = asyncHandler(async (req, res) => {
 
 const updatePlaylist = asyncHandler(async (req, res) => {
     const {playlistId} = req.params
-    const {name, description} = req.body
-    if (!isValidObjectId(playlistId)) {
-        throw new ApiError(400, "Invalid playlist id")
-    }
-    if (!name?.trim() || !description?.trim()) {
-        throw new ApiError(400, "Name and description are required")
+    const {name, description} = req.body || {}
+    assertValidId(playlistId, "playlist")
+    const missingFields = getMissingFields(req.body, ["name", "description"])
+    if (missingFields.length) {
+        throw new ApiError(400, `Missing required fields: ${missingFields.join(", ")}`)
     }
 
     const playlist = await Playlist.findOneAndUpdate(

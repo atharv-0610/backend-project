@@ -1,12 +1,11 @@
-import mongoose, { isValidObjectId } from "mongoose"
 import {Tweet} from "../models/tweet.model.js"
-import {User} from "../models/user.model.js"
 import {ApiError} from "../utils/ApiError.js"
 import {ApiResponse} from "../utils/ApiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
+import {assertValidId} from "../utils/helpers.js"
 
 const createTweet = asyncHandler(async (req, res) => {
-    const { content } = req.body
+    const { content } = req.body || {}
 
     if (!content?.trim()) {
         throw new ApiError(400, "Tweet content is required")
@@ -24,10 +23,7 @@ const createTweet = asyncHandler(async (req, res) => {
 
 const getUserTweets = asyncHandler(async (req, res) => {
     const { userId } = req.params
-
-    if (!isValidObjectId(userId)) {
-        throw new ApiError(400, "Invalid user id")
-    }
+    assertValidId(userId, "user")
 
     const tweets = await Tweet.find({ owner: userId })
         .populate("owner", "fullName username avatar")
@@ -40,11 +36,9 @@ const getUserTweets = asyncHandler(async (req, res) => {
 
 const updateTweet = asyncHandler(async (req, res) => {
     const { tweetId } = req.params
-    const { content } = req.body
+    const { content } = req.body || {}
 
-    if (!isValidObjectId(tweetId)) {
-        throw new ApiError(400, "Invalid tweet id")
-    }
+    assertValidId(tweetId, "tweet")
     if (!content?.trim()) {
         throw new ApiError(400, "Tweet content is required")
     }
@@ -66,10 +60,7 @@ const updateTweet = asyncHandler(async (req, res) => {
 
 const deleteTweet = asyncHandler(async (req, res) => {
     const { tweetId } = req.params
-
-    if (!isValidObjectId(tweetId)) {
-        throw new ApiError(400, "Invalid tweet id")
-    }
+    assertValidId(tweetId, "tweet")
 
     const tweet = await Tweet.findOneAndDelete({
         _id: tweetId,

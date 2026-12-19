@@ -7,499 +7,631 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">▶</span>
-        <div>
-          <h1>VideoTube</h1>
-          <p>Local API Studio</p>
-        </div>
-      </div>
+  <div id="app-root"></div>
 
-      <nav class="nav" aria-label="Main navigation">
-        <button class="nav-btn active" data-tab="auth">Auth</button>
-        <button class="nav-btn" data-tab="profile">Profile &amp; Channels</button>
-        <button class="nav-btn" data-tab="videos">Videos</button>
-        <button class="nav-btn" data-tab="tweets">Tweets</button>
-        <button class="nav-btn" data-tab="playlists">Playlists</button>
-        <button class="nav-btn" data-tab="dashboard">Dashboard</button>
-      </nav>
+  <script>
+    // 1. Dynamic data lists (edit or add items here instead of repeating HTML)
+    const NAV_ITEMS = [
+      { label: "Auth", cls: "nav-btn active", attrs: 'data-tab="auth"' },
+      { label: "Profile & Channels", cls: "nav-btn", attrs: 'data-tab="profile"' },
+      { label: "Videos", cls: "nav-btn", attrs: 'data-tab="videos"' },
+      { label: "Subscriptions", cls: "nav-btn", attrs: 'data-tab="subscriptions"' },
+      { label: "Tweets", cls: "nav-btn", attrs: 'data-tab="tweets"' },
+      { label: "Playlists", cls: "nav-btn", attrs: 'data-tab="playlists"' },
+      { label: "Dashboard", cls: "nav-btn", attrs: 'data-tab="dashboard"' },
+    ];
 
-      <div class="sidebar-footer">
-        <div id="health-badge" class="status-pill status-idle">Checking API...</div>
-        <button id="check-health-btn" class="btn btn-ghost btn-sm" type="button">Ping Healthcheck</button>
-        <div id="session-box" class="session-box">
-          <span class="muted">Not logged in</span>
-        </div>
-      </div>
-    </aside>
+    const VIDEO_CHIPS = [
+      { label: "All", cls: "chip active", attrs: 'data-sort-by="createdAt" data-sort-type="desc"' },
+      { label: "Most Viewed", cls: "chip", attrs: 'data-sort-by="views" data-sort-type="desc"' },
+      { label: "Newest", cls: "chip", attrs: 'data-sort-by="createdAt" data-sort-type="desc"' },
+      { label: "Shortest", cls: "chip", attrs: 'data-sort-by="duration" data-sort-type="asc"' },
+      { label: "Longest", cls: "chip", attrs: 'data-sort-by="duration" data-sort-type="desc"' },
+      { label: "My Uploads", cls: "chip", attrs: 'data-mine="true"' },
+    ];
 
-    <main class="main">
-      <header class="topbar">
-        <div>
-          <h2 id="page-title">Authentication</h2>
-          <p id="page-subtitle" class="muted">Register, log in, refresh tokens, and manage your session.</p>
-        </div>
-        <div class="topbar-actions">
-          <button id="toggle-inspector-btn" class="btn btn-ghost btn-sm" type="button">API Response Log</button>
-          <button id="topbar-logout-btn" class="btn btn-danger btn-sm hidden" type="button">Log Out</button>
-        </div>
-      </header>
+    const STAT_CARDS = [
+      { id: "stat-videos", label: "Total Videos" },
+      { id: "stat-views", label: "Total Views" },
+      { id: "stat-subscribers", label: "Total Subscribers" },
+      { id: "stat-likes", label: "Total Likes" },
+    ];
 
-      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+    const BUTTON_GROUPS = {
+      sidebarFooter: [
+        { id: "check-health-btn", label: "Ping Healthcheck", cls: "btn btn-ghost btn-sm" },
+      ],
+      topbar: [
+        { id: "toggle-inspector-btn", label: "API Response Log", cls: "btn btn-ghost btn-sm" },
+        { id: "topbar-logout-btn", label: "Log Out", cls: "btn btn-danger btn-sm hidden" },
+      ],
+      authSession: [
+        { id: "refresh-token-btn", label: "Refresh Access Token", cls: "btn btn-ghost btn-sm" },
+        { id: "load-current-user-btn", label: "Fetch Current User", cls: "btn btn-ghost btn-sm" },
+        { id: "logout-btn", label: "Log Out", cls: "btn btn-danger btn-sm" },
+      ],
+      profileReload: [
+        { id: "reload-profile-btn", label: "Reload", cls: "btn btn-ghost btn-sm ml-auto" },
+      ],
+      profileSubs: [
+        { id: "load-subscribers-btn", label: "My Subscribers", cls: "btn btn-ghost btn-sm" },
+        { id: "load-subscribed-btn", label: "Following", cls: "btn btn-ghost btn-sm" },
+      ],
+      profileHistory: [
+        { id: "load-history-btn", label: "Load History", cls: "btn btn-ghost btn-sm" },
+      ],
+      videoHeader: [
+        { id: "load-liked-videos-btn", label: "Liked Videos", cls: "btn btn-ghost btn-sm" },
+        { id: "refresh-videos-btn", label: "Refresh Feed", cls: "btn btn-ghost btn-sm" },
+      ],
+      playerSubscribe: [
+        { id: "detail-subscribe-btn", label: "Subscribe", cls: "btn btn-subscribe btn-sm" },
+      ],
+      playerActions: [
+        { id: "toggle-video-like-btn", label: "Toggle Like", cls: "btn btn-ghost btn-sm" },
+        { id: "toggle-publish-btn", label: "Toggle Publish", cls: "btn btn-ghost btn-sm hidden" },
+        { id: "delete-video-btn", label: "Delete Video", cls: "btn btn-danger btn-sm hidden" },
+      ],
+      playlistDelete: [
+        { id: "delete-playlist-btn", label: "Delete Playlist", cls: "btn btn-danger btn-sm" },
+      ],
+      commentsReload: [
+        { id: "reload-comments-btn", label: "Reload", cls: "btn btn-ghost btn-sm" },
+      ],
+      subsRefresh: [
+        { id: "refresh-subscriptions-btn", label: "Refresh", cls: "btn btn-ghost btn-sm" },
+      ],
+      subsProfile: [
+        { id: "subs-profile-toggle-btn", label: "Subscribed", cls: "btn btn-subscribe btn-sm" },
+        { id: "subs-profile-close-btn", label: "Close", cls: "btn btn-ghost btn-sm" },
+      ],
+      dashboardRefresh: [
+        { id: "load-dashboard-btn", label: "Refresh Dashboard", cls: "btn btn-primary btn-sm" },
+      ],
+      inspector: [
+        { id: "clear-inspector-btn", label: "Clear", cls: "btn btn-ghost btn-sm" },
+        { id: "close-inspector-btn", label: "Close", cls: "btn btn-ghost btn-sm" },
+      ],
+    };
 
-      <!-- AUTH TAB -->
-      <section class="tab-panel active" id="tab-auth">
-        <div class="grid-2">
-          <article class="card">
-            <h3>Login</h3>
-            <p class="muted small">Use either your email or username plus password.</p>
-            <form id="login-form" class="form">
-              <label>
-                Email or Username
-                <input name="identifier" type="text" placeholder="johnwick@gmail.com or john" required />
-              </label>
-              <label>
-                Password
-                <input name="password" type="password" placeholder="Enter password" required />
-              </label>
-              <button class="btn btn-primary" type="submit">Log In</button>
-            </form>
-          </article>
+    const PROFILE_FORMS = [
+      {
+        title: "Update Account Details",
+        id: "update-account-form",
+        btn: "Save Details",
+        fields: [
+          { label: "Full Name", name: "fullName", type: "text", placeholder: "Updated name", required: true },
+          { label: "Email", name: "email", type: "email", placeholder: "updated@example.com", required: true },
+        ],
+      },
+      {
+        title: "Change Password",
+        id: "change-password-form",
+        btn: "Update Password",
+        fields: [
+          { label: "Old Password", name: "oldPassword", type: "password", required: true },
+          { label: "New Password", name: "newPassword", type: "password", required: true },
+        ],
+      },
+      {
+        title: "Update Avatar",
+        id: "update-avatar-form",
+        btn: "Upload Avatar",
+        fields: [
+          { label: "New Avatar File", name: "avatar", type: "file", accept: "image/*", required: true },
+        ],
+      },
+      {
+        title: "Update Cover Image",
+        id: "update-cover-form",
+        btn: "Upload Cover",
+        fields: [
+          { label: "New Cover File", name: "coverImage", type: "file", accept: "image/*", required: true },
+        ],
+      },
+    ];
 
-          <article class="card">
-            <h3>Register New Account</h3>
-            <p class="muted small">Uploads avatar (required) and optional cover image to Cloudinary.</p>
-            <form id="register-form" class="form">
-              <label>
-                Full Name
-                <input name="fullName" type="text" placeholder="John Wick" required />
-              </label>
-              <div class="row-2">
-                <label>
-                  Username
-                  <input name="username" type="text" placeholder="johnwick" required />
-                </label>
-                <label>
-                  Email
-                  <input name="email" type="email" placeholder="john@example.com" required />
-                </label>
-              </div>
-              <label>
-                Password
-                <input name="password" type="password" placeholder="Create password" required />
-              </label>
-              <div class="row-2">
-                <label>
-                  Avatar Image *
-                  <input name="avatar" type="file" accept="image/*" required />
-                </label>
-                <label>
-                  Cover Image (optional)
-                  <input name="coverImage" type="file" accept="image/*" />
-                </label>
-              </div>
-              <button class="btn btn-primary" type="submit">Create Account</button>
-            </form>
-          </article>
-        </div>
+    // 2. Simple dynamic button function using map().join('')
+    function renderButtons(list) {
+      return list
+        .map((b) => `<button ${b.id ? `id="${b.id}"` : ""} class="${b.cls}" type="button" ${b.attrs || ""}>${b.label}</button>`)
+        .join("");
+    }
 
-        <article class="card">
-          <h3>Active Session</h3>
-          <div class="row-between wrap gap-sm">
-            <div id="auth-session-details" class="muted small">No active session stored.</div>
-            <div class="btn-group">
-              <button id="refresh-token-btn" class="btn btn-ghost btn-sm" type="button">Refresh Access Token</button>
-              <button id="load-current-user-btn" class="btn btn-ghost btn-sm" type="button">Fetch Current User</button>
-              <button id="logout-btn" class="btn btn-danger btn-sm" type="button">Log Out</button>
-            </div>
-          </div>
-        </article>
-      </section>
+    const renderField = (f) => {
+      if (f.row) {
+        return `<div class="row-2">${f.row.map(renderField).join("")}</div>`;
+      }
+      const req = f.required ? "required" : "";
+      const ph = f.placeholder ? `placeholder="${f.placeholder}"` : "";
+      const accept = f.accept ? `accept="${f.accept}"` : "";
+      let input = "";
+      if (f.type === "textarea") {
+        input = `<textarea name="${f.name}" rows="${f.rows || 2}" ${ph} ${req}></textarea>`;
+      } else if (f.type === "select") {
+        const opts = f.options
+          .map((o) => `<option value="${o.value}">${o.label}</option>`)
+          .join("");
+        input = `<select name="${f.name}">${opts}</select>`;
+      } else {
+        input = `<input name="${f.name}" type="${f.type || "text"}" ${ph} ${accept} ${req} />`;
+      }
+      return f.label ? `<label>${f.label}${input}</label>` : input;
+    };
 
-      <!-- PROFILE & CHANNELS TAB -->
-      <section class="tab-panel" id="tab-profile">
-        <div id="profile-banner-card" class="card profile-hero">
-          <div class="cover-wrap">
-            <img id="profile-cover" class="cover-img hidden" alt="User cover image" />
-          </div>
-          <div class="profile-meta">
-            <img id="profile-avatar" class="avatar-lg hidden" alt="User avatar" />
+    const renderForm = ({ id, formClass = "form", fields = [], btn, btnCls = "btn btn-primary", extra = "" }) => `
+      <form id="${id}" class="${formClass}">
+        ${fields.map(renderField).join("")}
+        ${extra ? `<div class="btn-group"><button class="${btnCls}" type="submit">${btn}</button>${extra}</div>` : `<button class="${btnCls}" type="submit">${btn}</button>`}
+      </form>
+    `;
+
+    // 3. Render complete dynamic layout inside #app-root
+    const appRoot = document.getElementById("app-root");
+    appRoot.innerHTML = `
+      <div class="app-shell">
+        <aside class="sidebar">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">▶</span>
             <div>
-              <h3 id="profile-fullname">Sign in to view your profile</h3>
-              <p id="profile-handle" class="muted small">@—</p>
-              <p id="profile-id" class="mono muted tiny"></p>
+              <h1>VideoTube</h1>
+              <p>Local API Studio</p>
             </div>
-            <button id="reload-profile-btn" class="btn btn-ghost btn-sm ml-auto" type="button">Reload</button>
           </div>
-        </div>
 
-        <div class="grid-2">
-          <article class="card">
-            <h3>Update Account Details</h3>
-            <form id="update-account-form" class="form">
-              <label>
-                Full Name
-                <input name="fullName" type="text" placeholder="Updated name" required />
-              </label>
-              <label>
-                Email
-                <input name="email" type="email" placeholder="updated@example.com" required />
-              </label>
-              <button class="btn btn-primary" type="submit">Save Details</button>
-            </form>
-          </article>
+          <nav class="nav" aria-label="Main navigation">
+            ${renderButtons(NAV_ITEMS)}
+          </nav>
 
-          <article class="card">
-            <h3>Change Password</h3>
-            <form id="change-password-form" class="form">
-              <label>
-                Old Password
-                <input name="oldPassword" type="password" required />
-              </label>
-              <label>
-                New Password
-                <input name="newPassword" type="password" required />
-              </label>
-              <button class="btn btn-primary" type="submit">Update Password</button>
-            </form>
-          </article>
+          <div class="sidebar-footer">
+            <div id="health-badge" class="status-pill status-idle">Checking API...</div>
+            ${renderButtons(BUTTON_GROUPS.sidebarFooter)}
+            <div id="session-box" class="session-box">
+              <span class="muted">Not logged in</span>
+            </div>
+          </div>
+        </aside>
 
-          <article class="card">
-            <h3>Update Avatar</h3>
-            <form id="update-avatar-form" class="form">
-              <label>
-                New Avatar File
-                <input name="avatar" type="file" accept="image/*" required />
-              </label>
-              <button class="btn btn-primary" type="submit">Upload Avatar</button>
-            </form>
-          </article>
+        <main class="main">
+          <header class="topbar">
+            <div>
+              <h2 id="page-title">Authentication</h2>
+              <p id="page-subtitle" class="muted">Register, log in, refresh tokens, and manage your session.</p>
+            </div>
+            <div class="topbar-actions">
+              ${renderButtons(BUTTON_GROUPS.topbar)}
+            </div>
+          </header>
 
-          <article class="card">
-            <h3>Update Cover Image</h3>
-            <form id="update-cover-form" class="form">
-              <label>
-                New Cover File
-                <input name="coverImage" type="file" accept="image/*" required />
-              </label>
-              <button class="btn btn-primary" type="submit">Upload Cover</button>
-            </form>
-          </article>
-        </div>
+          <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-        <div class="grid-2">
-          <article class="card">
-            <h3>Channel Lookup &amp; Subscription</h3>
-            <form id="channel-lookup-form" class="inline-form">
-              <input name="username" type="text" placeholder="Enter username (e.g. john)" required />
-              <button class="btn btn-primary" type="submit">Lookup</button>
-            </form>
-            <div id="channel-result" class="stack mt-md"></div>
-          </article>
+          <!-- AUTH TAB -->
+          <section class="tab-panel active" id="tab-auth">
+            <div class="grid-2">
+              <article class="card">
+                <h3>Login</h3>
+                <p class="muted small">Use either your email or username plus password.</p>
+                ${renderForm({
+                  id: "login-form",
+                  btn: "Log In",
+                  fields: [
+                    { label: "Email or Username", name: "identifier", placeholder: "johnwick@gmail.com or john", required: true },
+                    { label: "Password", name: "password", type: "password", placeholder: "Enter password", required: true },
+                  ],
+                })}
+              </article>
 
-          <article class="card">
-            <div class="row-between">
-              <h3>Subscriptions</h3>
-              <div class="btn-group">
-                <button id="load-subscribers-btn" class="btn btn-ghost btn-sm" type="button">My Subscribers</button>
-                <button id="load-subscribed-btn" class="btn btn-ghost btn-sm" type="button">Following</button>
+              <article class="card">
+                <h3>Register New Account</h3>
+                <p class="muted small">Uploads avatar (required) and optional cover image to Cloudinary.</p>
+                ${renderForm({
+                  id: "register-form",
+                  btn: "Create Account",
+                  fields: [
+                    { label: "Full Name", name: "fullName", placeholder: "John Wick", required: true },
+                    {
+                      row: [
+                        { label: "Username", name: "username", placeholder: "johnwick", required: true },
+                        { label: "Email", name: "email", type: "email", placeholder: "john@example.com", required: true },
+                      ],
+                    },
+                    { label: "Password", name: "password", type: "password", placeholder: "Create password", required: true },
+                    {
+                      row: [
+                        { label: "Avatar Image *", name: "avatar", type: "file", accept: "image/*", required: true },
+                        { label: "Cover Image (optional)", name: "coverImage", type: "file", accept: "image/*" },
+                      ],
+                    },
+                  ],
+                })}
+              </article>
+            </div>
+
+            <article class="card">
+              <h3>Active Session</h3>
+              <div class="row-between wrap gap-sm">
+                <div id="auth-session-details" class="muted small">No active session stored.</div>
+                <div class="btn-group">${renderButtons(BUTTON_GROUPS.authSession)}</div>
               </div>
-            </div>
-            <div id="subscriptions-list" class="stack mt-md">
-              <p class="muted small">Click a button to load subscribers or channels you follow.</p>
-            </div>
-          </article>
-        </div>
+            </article>
+          </section>
 
-        <article class="card">
-          <div class="row-between">
-            <h3>Watch History</h3>
-            <button id="load-history-btn" class="btn btn-ghost btn-sm" type="button">Load History</button>
-          </div>
-          <div id="history-list" class="video-grid mt-md">
-            <p class="muted small">Click "Load History" to fetch your watched videos.</p>
-          </div>
-        </article>
-      </section>
-
-      <!-- VIDEOS TAB -->
-      <section class="tab-panel" id="tab-videos">
-        <article class="card">
-          <div class="row-between wrap gap-sm">
-            <h3>Public Video Feed</h3>
-            <div class="btn-group">
-              <button id="load-liked-videos-btn" class="btn btn-ghost btn-sm" type="button">Liked Videos</button>
-              <button id="refresh-videos-btn" class="btn btn-ghost btn-sm" type="button">Refresh Feed</button>
-            </div>
-          </div>
-          <form id="video-filter-form" class="filter-bar mt-sm">
-            <input name="query" type="text" placeholder="Search title or description..." />
-            <select name="sortBy">
-              <option value="createdAt">Newest</option>
-              <option value="views">Views</option>
-              <option value="title">Title</option>
-              <option value="duration">Duration</option>
-            </select>
-            <select name="sortType">
-              <option value="desc">Desc</option>
-              <option value="asc">Asc</option>
-            </select>
-            <button class="btn btn-primary btn-sm" type="submit">Search</button>
-          </form>
-          <div class="chip-row mt-sm" id="video-chips" role="tablist" aria-label="Video filters">
-            <button class="chip active" type="button" data-sort-by="createdAt" data-sort-type="desc">All</button>
-            <button class="chip" type="button" data-sort-by="views" data-sort-type="desc">Most Viewed</button>
-            <button class="chip" type="button" data-sort-by="createdAt" data-sort-type="desc">Newest</button>
-            <button class="chip" type="button" data-sort-by="duration" data-sort-type="asc">Shortest</button>
-            <button class="chip" type="button" data-sort-by="duration" data-sort-type="desc">Longest</button>
-            <button class="chip" type="button" data-mine="true">My Uploads</button>
-          </div>
-          <div id="videos-grid" class="video-grid yt-grid mt-md">
-            <p class="muted small">Log in and click Refresh Feed to view published videos.</p>
-          </div>
-          <div id="liked-videos-section" class="hidden mt-lg">
-            <h4>Your Liked Videos</h4>
-            <div id="liked-videos-grid" class="video-grid mt-sm"></div>
-          </div>
-        </article>
-
-        <article class="card" id="video-detail-card">
-          <div class="row-between">
-            <h3>Selected Video Player &amp; Comments</h3>
-            <span id="selected-video-id" class="mono muted tiny">None selected</span>
-          </div>
-          <div id="video-detail-empty" class="muted small mt-sm">
-            Click "Open" on any video card above to play it, like it, edit it, or manage comments.
-          </div>
-          <div id="video-detail-content" class="hidden mt-md">
-            <video id="detail-video-player" class="video-player" controls playsinline preload="metadata"></video>
-            <div class="row-between wrap gap-sm mt-sm">
-              <p id="detail-video-error" class="muted tiny hidden"></p>
-              <a id="detail-video-direct-link" class="btn btn-ghost btn-sm hidden" target="_blank" rel="noopener noreferrer">Open Video URL</a>
-            </div>
-            <div class="row-between wrap gap-sm mt-md">
-              <div>
-                <h4 id="detail-video-title"></h4>
-                <p id="detail-video-desc" class="muted small"></p>
-                <p id="detail-video-meta" class="muted tiny"></p>
+          <!-- PROFILE & CHANNELS TAB -->
+          <section class="tab-panel" id="tab-profile">
+            <div id="profile-banner-card" class="card profile-hero">
+              <div class="cover-wrap">
+                <img id="profile-cover" class="cover-img hidden" alt="User cover image" />
               </div>
-              <div class="btn-group">
-                <button id="toggle-video-like-btn" class="btn btn-primary btn-sm" type="button">Toggle Like</button>
-                <button id="toggle-publish-btn" class="btn btn-ghost btn-sm" type="button">Toggle Publish</button>
-                <button id="delete-video-btn" class="btn btn-danger btn-sm" type="button">Delete Video</button>
+              <div class="profile-meta">
+                <img id="profile-avatar" class="avatar-lg hidden" alt="User avatar" />
+                <div>
+                  <h3 id="profile-fullname">Sign in to view your profile</h3>
+                  <p id="profile-handle" class="muted small">@—</p>
+                  <p id="profile-id" class="mono muted tiny"></p>
+                </div>
+                ${renderButtons(BUTTON_GROUPS.profileReload)}
               </div>
             </div>
 
-            <div class="divider"></div>
-            <h4>Update This Video (Owner Only)</h4>
-            <form id="update-video-form" class="form mt-sm">
-              <div class="row-2">
-                <label>
-                  New Title
-                  <input name="title" type="text" placeholder="Optional new title" />
-                </label>
-                <label>
-                  New Thumbnail
-                  <input name="thumbnail" type="file" accept="image/*" />
-                </label>
-              </div>
-              <label>
-                New Description
-                <textarea name="description" rows="2" placeholder="Optional new description"></textarea>
-              </label>
-              <button class="btn btn-ghost btn-sm" type="submit">Update Video</button>
-            </form>
-
-            <div class="divider"></div>
-            <div class="row-between">
-              <h4>Comments</h4>
-              <button id="reload-comments-btn" class="btn btn-ghost btn-sm" type="button">Reload</button>
+            <div class="grid-2">
+              ${PROFILE_FORMS.map(
+                (form) => `
+                <article class="card">
+                  <h3>${form.title}</h3>
+                  ${renderForm({ id: form.id, btn: form.btn, fields: form.fields })}
+                </article>`
+              ).join("")}
             </div>
-            <form id="add-comment-form" class="inline-form mt-sm">
-              <input name="content" type="text" placeholder="Write a comment..." required />
-              <button class="btn btn-primary btn-sm" type="submit">Post Comment</button>
-            </form>
-            <div id="comments-list" class="stack mt-md"></div>
-          </div>
-        </article>
 
-        <article class="card">
-          <h3>Publish New Video</h3>
-          <form id="publish-video-form" class="form">
-            <label>
-              Title
-              <input name="title" type="text" placeholder="Video title" required />
-            </label>
-            <label>
-              Description
-              <textarea name="description" rows="3" placeholder="Describe your video" required></textarea>
-            </label>
-            <div class="row-2">
-              <label>
-                Video File *
-                <input name="videoFile" type="file" accept="video/*" required />
-              </label>
-              <label>
-                Thumbnail Image *
-                <input name="thumbnail" type="file" accept="image/*" required />
-              </label>
+            <div class="grid-2">
+              <article class="card">
+                <h3>Channel Lookup &amp; Subscription</h3>
+                ${renderForm({
+                  id: "channel-lookup-form",
+                  formClass: "inline-form",
+                  btn: "Lookup",
+                  fields: [{ name: "username", placeholder: "Enter username (e.g. john)", required: true }],
+                })}
+                <div id="channel-result" class="stack mt-md"></div>
+              </article>
+
+              <article class="card">
+                <div class="row-between">
+                  <h3>Subscriptions</h3>
+                  <div class="btn-group">
+                    ${renderButtons(BUTTON_GROUPS.profileSubs)}
+                  </div>
+                </div>
+                <div id="subscriptions-list" class="stack mt-md">
+                  <p class="muted small">Click a button to load subscribers or channels you follow.</p>
+                </div>
+              </article>
             </div>
-            <button class="btn btn-primary" type="submit">Publish Video</button>
-          </form>
-        </article>
-      </section>
 
-      <!-- TWEETS TAB -->
-      <section class="tab-panel" id="tab-tweets">
-        <div class="grid-2">
-          <article class="card">
-            <h3>Create Tweet</h3>
-            <form id="create-tweet-form" class="form">
-              <label>
-                Content
-                <textarea name="content" rows="3" placeholder="Share a quick update..." required></textarea>
-              </label>
-              <button class="btn btn-primary" type="submit">Post Tweet</button>
-            </form>
-          </article>
-
-          <article class="card">
-            <h3>Fetch Tweets by User ID</h3>
-            <form id="fetch-tweets-form" class="form">
-              <label>
-                User ID
-                <input name="userId" type="text" placeholder="Leave blank to use your user ID" />
-              </label>
-              <button class="btn btn-ghost" type="submit">Load Tweets</button>
-            </form>
-          </article>
-        </div>
-
-        <article class="card">
-          <h3>Tweets</h3>
-          <div id="tweets-list" class="stack mt-sm">
-            <p class="muted small">Load tweets or post a new one above.</p>
-          </div>
-        </article>
-      </section>
-
-      <!-- PLAYLISTS TAB -->
-      <section class="tab-panel" id="tab-playlists">
-        <div class="grid-2">
-          <article class="card">
-            <h3>Create Playlist</h3>
-            <form id="create-playlist-form" class="form">
-              <label>
-                Name
-                <input name="name" type="text" placeholder="Watch Later" required />
-              </label>
-              <label>
-                Description
-                <textarea name="description" rows="2" placeholder="Saved backend tutorials" required></textarea>
-              </label>
-              <button class="btn btn-primary" type="submit">Create Playlist</button>
-            </form>
-          </article>
-
-          <article class="card">
-            <h3>Load User Playlists</h3>
-            <form id="fetch-playlists-form" class="form">
-              <label>
-                User ID
-                <input name="userId" type="text" placeholder="Leave blank to use your user ID" />
-              </label>
-              <button class="btn btn-ghost" type="submit">Load Playlists</button>
-            </form>
-          </article>
-        </div>
-
-        <article class="card">
-          <h3>Playlists</h3>
-          <div id="playlists-list" class="stack mt-sm">
-            <p class="muted small">Create or load playlists to inspect them here.</p>
-          </div>
-        </article>
-
-        <article class="card hidden" id="playlist-detail-card">
-          <div class="row-between">
-            <h3 id="playlist-detail-name">Playlist Details</h3>
-            <span id="playlist-detail-id" class="mono muted tiny"></span>
-          </div>
-          <p id="playlist-detail-desc" class="muted small"></p>
-
-          <div class="grid-2 mt-md">
-            <form id="update-playlist-form" class="form">
-              <h4>Edit Playlist</h4>
-              <input name="name" type="text" placeholder="New name" required />
-              <input name="description" type="text" placeholder="New description" required />
-              <div class="btn-group">
-                <button class="btn btn-primary btn-sm" type="submit">Save</button>
-                <button id="delete-playlist-btn" class="btn btn-danger btn-sm" type="button">Delete Playlist</button>
+            <article class="card">
+              <div class="row-between">
+                <h3>Watch History</h3>
+                ${renderButtons(BUTTON_GROUPS.profileHistory)}
               </div>
-            </form>
-            <form id="add-playlist-video-form" class="form">
-              <h4>Add Video to Playlist</h4>
-              <input name="videoId" type="text" placeholder="Paste Video _id" required />
-              <button class="btn btn-ghost btn-sm" type="submit">Add Video</button>
-            </form>
-          </div>
+              <div id="history-list" class="video-grid mt-md">
+                <p class="muted small">Click "Load History" to fetch your watched videos.</p>
+              </div>
+            </article>
+          </section>
 
-          <h4 class="mt-md">Videos in Playlist</h4>
-          <div id="playlist-videos-list" class="stack mt-sm"></div>
-        </article>
-      </section>
+          <!-- VIDEOS TAB -->
+          <section class="tab-panel" id="tab-videos">
+            <article class="card">
+              <div class="row-between wrap gap-sm">
+                <h3>Public Video Feed</h3>
+                <div class="btn-group">
+                  ${renderButtons(BUTTON_GROUPS.videoHeader)}
+                </div>
+              </div>
 
-      <!-- DASHBOARD TAB -->
-      <section class="tab-panel" id="tab-dashboard">
-        <div class="row-between mb-md">
-          <h3>Channel Analytics</h3>
-          <button id="load-dashboard-btn" class="btn btn-primary btn-sm" type="button">Refresh Dashboard</button>
-        </div>
-        <div class="stats-grid">
-          <article class="stat-card">
-            <span class="muted small">Total Videos</span>
-            <strong id="stat-videos">0</strong>
-          </article>
-          <article class="stat-card">
-            <span class="muted small">Total Views</span>
-            <strong id="stat-views">0</strong>
-          </article>
-          <article class="stat-card">
-            <span class="muted small">Total Subscribers</span>
-            <strong id="stat-subscribers">0</strong>
-          </article>
-          <article class="stat-card">
-            <span class="muted small">Total Likes</span>
-            <strong id="stat-likes">0</strong>
-          </article>
-        </div>
+              ${renderForm({
+                id: "video-filter-form",
+                formClass: "filter-bar mt-sm",
+                btn: "Search",
+                btnCls: "btn btn-primary btn-sm",
+                fields: [
+                  { name: "query", placeholder: "Search title or description..." },
+                  {
+                    name: "sortBy",
+                    type: "select",
+                    options: [
+                      { value: "createdAt", label: "Newest" },
+                      { value: "views", label: "Views" },
+                      { value: "title", label: "Title" },
+                      { value: "duration", label: "Duration" },
+                    ],
+                  },
+                  {
+                    name: "sortType",
+                    type: "select",
+                    options: [
+                      { value: "desc", label: "Desc" },
+                      { value: "asc", label: "Asc" },
+                    ],
+                  },
+                ],
+              })}
 
-        <article class="card mt-md">
-          <h3>My Uploaded Videos (Including Unpublished)</h3>
-          <div id="dashboard-videos-list" class="stack mt-sm">
-            <p class="muted small">Click "Refresh Dashboard" to load your channel stats and videos.</p>
-          </div>
-        </article>
-      </section>
-    </main>
-  </div>
+              <div class="chip-row mt-sm" id="video-chips" role="tablist" aria-label="Video filters">
+                ${renderButtons(VIDEO_CHIPS)}
+              </div>
 
-  <!-- COLLAPSIBLE RAW API INSPECTOR -->
-  <aside id="inspector-drawer" class="inspector hidden" aria-label="Latest API response">
-    <div class="inspector-header">
-      <div>
-        <span id="inspector-meta" class="mono small">No requests yet</span>
+              <div id="videos-grid" class="video-grid yt-grid mt-md">
+                <p class="muted small">Log in and click Refresh Feed to view published videos.</p>
+              </div>
+              <div id="liked-videos-section" class="hidden mt-lg">
+                <h4>Your Liked Videos</h4>
+                <div id="liked-videos-grid" class="video-grid mt-sm"></div>
+              </div>
+            </article>
+
+            <article class="card" id="video-detail-card">
+              <div class="row-between">
+                <h3>Selected Video Player &amp; Comments</h3>
+                <span id="selected-video-id" class="mono muted tiny">None selected</span>
+              </div>
+              <div id="video-detail-empty" class="muted small mt-sm">
+                Click "Open" on any video card above to play it, like it, edit it, or manage comments.
+              </div>
+              <div id="video-detail-content" class="hidden mt-md">
+                <video id="detail-video-player" class="video-player" controls playsinline preload="metadata"></video>
+                <div class="row-between wrap gap-sm mt-sm">
+                  <p id="detail-video-error" class="muted tiny hidden"></p>
+                  <a id="detail-video-direct-link" class="btn btn-ghost btn-sm hidden" target="_blank" rel="noopener noreferrer">Open Video URL</a>
+                </div>
+                <div class="channel-bar mt-md">
+                  <div class="channel-info">
+                    <img id="detail-owner-avatar" class="avatar-sm hidden" alt="Channel avatar" />
+                    <div>
+                      <strong id="detail-owner-name" class="small">Channel</strong>
+                      <p id="detail-owner-subs" class="muted tiny">0 subscribers</p>
+                    </div>
+                    ${renderButtons(BUTTON_GROUPS.playerSubscribe)}
+                  </div>
+                  <div class="btn-group">
+                    ${renderButtons(BUTTON_GROUPS.playerActions)}
+                  </div>
+                </div>
+                <div class="mt-sm">
+                  <h4 id="detail-video-title"></h4>
+                  <p id="detail-video-desc" class="muted small"></p>
+                  <p id="detail-video-meta" class="muted tiny"></p>
+                </div>
+
+                <div id="owner-update-section">
+                  <div class="divider"></div>
+                  <h4>Update This Video (Owner Only)</h4>
+                  ${renderForm({
+                    id: "update-video-form",
+                    formClass: "form mt-sm",
+                    btn: "Update Video",
+                    btnCls: "btn btn-ghost btn-sm",
+                    fields: [
+                      {
+                        row: [
+                          { label: "New Title", name: "title", placeholder: "Optional new title" },
+                          { label: "New Thumbnail", name: "thumbnail", type: "file", accept: "image/*" },
+                        ],
+                      },
+                      { label: "New Description", name: "description", type: "textarea", placeholder: "Optional new description" },
+                    ],
+                  })}
+                </div>
+
+                <div class="divider"></div>
+                <div class="row-between">
+                  <h4>Comments</h4>
+                  ${renderButtons(BUTTON_GROUPS.commentsReload)}
+                </div>
+                ${renderForm({
+                  id: "add-comment-form",
+                  formClass: "inline-form mt-sm",
+                  btn: "Post Comment",
+                  btnCls: "btn btn-primary btn-sm",
+                  fields: [{ name: "content", placeholder: "Write a comment...", required: true }],
+                })}
+                <div id="comments-list" class="stack mt-md"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <h3>Publish New Video</h3>
+              ${renderForm({
+                id: "publish-video-form",
+                btn: "Publish Video",
+                fields: [
+                  { label: "Title", name: "title", placeholder: "Video title", required: true },
+                  { label: "Description", name: "description", type: "textarea", rows: 3, placeholder: "Describe your video", required: true },
+                  {
+                    row: [
+                      { label: "Video File *", name: "videoFile", type: "file", accept: "video/*", required: true },
+                      { label: "Thumbnail Image *", name: "thumbnail", type: "file", accept: "image/*", required: true },
+                    ],
+                  },
+                ],
+              })}
+            </article>
+          </section>
+
+          <!-- SUBSCRIPTIONS TAB -->
+          <section class="tab-panel" id="tab-subscriptions">
+            <article class="card">
+              <div class="row-between wrap gap-sm">
+                <h3>Subscribed Channels</h3>
+                ${renderButtons(BUTTON_GROUPS.subsRefresh)}
+              </div>
+              <div id="subs-channels-grid" class="channels-grid mt-md">
+                <p class="muted small">Log in to see channels you subscribe to.</p>
+              </div>
+            </article>
+
+            <article class="card profile-hero hidden" id="subs-channel-detail">
+              <div class="cover-wrap">
+                <img id="subs-profile-cover" class="cover-img hidden" alt="Channel cover" />
+              </div>
+              <div class="profile-meta wrap">
+                <img id="subs-profile-avatar" class="avatar-lg hidden" alt="Channel avatar" />
+                <div>
+                  <h3 id="subs-profile-name">Channel</h3>
+                  <p id="subs-profile-meta" class="muted small">@—</p>
+                </div>
+                <div class="btn-group ml-auto">
+                  ${renderButtons(BUTTON_GROUPS.subsProfile)}
+                </div>
+              </div>
+              <div class="subs-profile-body">
+                <h4>Videos by this Channel</h4>
+                <div id="subs-profile-videos" class="video-grid yt-grid mt-sm"></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="row-between wrap gap-sm">
+                <h3>Latest Videos from Subscriptions</h3>
+                <span id="subs-feed-count" class="muted tiny"></span>
+              </div>
+              <div id="subs-feed-grid" class="video-grid yt-grid mt-md">
+                <p class="muted small">Videos from channels you subscribe to will appear here.</p>
+              </div>
+            </article>
+          </section>
+
+          <!-- TWEETS TAB -->
+          <section class="tab-panel" id="tab-tweets">
+            <div class="grid-2">
+              <article class="card">
+                <h3>Create Tweet</h3>
+                ${renderForm({
+                  id: "create-tweet-form",
+                  btn: "Post Tweet",
+                  fields: [{ label: "Content", name: "content", type: "textarea", rows: 3, placeholder: "Share a quick update...", required: true }],
+                })}
+              </article>
+              <article class="card">
+                <h3>Fetch Tweets by User ID</h3>
+                ${renderForm({
+                  id: "fetch-tweets-form",
+                  btn: "Load Tweets",
+                  btnCls: "btn btn-ghost",
+                  fields: [{ label: "User ID", name: "userId", placeholder: "Leave blank to use your user ID" }],
+                })}
+              </article>
+            </div>
+            <article class="card">
+              <h3>Tweets</h3>
+              <div id="tweets-list" class="stack mt-sm">
+                <p class="muted small">Load tweets or post a new one above.</p>
+              </div>
+            </article>
+          </section>
+
+          <!-- PLAYLISTS TAB -->
+          <section class="tab-panel" id="tab-playlists">
+            <div class="grid-2">
+              <article class="card">
+                <h3>Create Playlist</h3>
+                ${renderForm({
+                  id: "create-playlist-form",
+                  btn: "Create Playlist",
+                  fields: [
+                    { label: "Name", name: "name", placeholder: "Watch Later", required: true },
+                    { label: "Description", name: "description", type: "textarea", placeholder: "Saved backend tutorials", required: true },
+                  ],
+                })}
+              </article>
+              <article class="card">
+                <h3>Load User Playlists</h3>
+                ${renderForm({
+                  id: "fetch-playlists-form",
+                  btn: "Load Playlists",
+                  btnCls: "btn btn-ghost",
+                  fields: [{ label: "User ID", name: "userId", placeholder: "Leave blank to use your user ID" }],
+                })}
+              </article>
+            </div>
+            <article class="card">
+              <h3>Playlists</h3>
+              <div id="playlists-list" class="stack mt-sm">
+                <p class="muted small">Create or load playlists to inspect them here.</p>
+              </div>
+            </article>
+            <article class="card hidden" id="playlist-detail-card">
+              <div class="row-between">
+                <h3 id="playlist-detail-name">Playlist Details</h3>
+                <span id="playlist-detail-id" class="mono muted tiny"></span>
+              </div>
+              <p id="playlist-detail-desc" class="muted small"></p>
+              <div class="grid-2 mt-md">
+                <div>
+                  <h4>Edit Playlist</h4>
+                  ${renderForm({
+                    id: "update-playlist-form",
+                    btn: "Save",
+                    btnCls: "btn btn-primary btn-sm",
+                    extra: renderButtons(BUTTON_GROUPS.playlistDelete),
+                    fields: [
+                      { name: "name", placeholder: "New name", required: true },
+                      { name: "description", placeholder: "New description", required: true },
+                    ],
+                  })}
+                </div>
+                <div>
+                  <h4>Add Video to Playlist</h4>
+                  ${renderForm({
+                    id: "add-playlist-video-form",
+                    btn: "Add Video",
+                    btnCls: "btn btn-ghost btn-sm",
+                    fields: [{ name: "videoId", placeholder: "Paste Video _id", required: true }],
+                  })}
+                </div>
+              </div>
+              <h4 class="mt-md">Videos in Playlist</h4>
+              <div id="playlist-videos-list" class="stack mt-sm"></div>
+            </article>
+          </section>
+
+          <!-- DASHBOARD TAB -->
+          <section class="tab-panel" id="tab-dashboard">
+            <div class="row-between mb-md">
+              <h3>Channel Analytics</h3>
+              ${renderButtons(BUTTON_GROUPS.dashboardRefresh)}
+            </div>
+            <div class="stats-grid">
+              ${STAT_CARDS.map(
+                (card) => `
+                <article class="stat-card">
+                  <span class="muted small">${card.label}</span>
+                  <strong id="${card.id}">0</strong>
+                </article>`
+              ).join("")}
+            </div>
+            <article class="card mt-md">
+              <h3>My Uploaded Videos (Including Unpublished)</h3>
+              <div id="dashboard-videos-list" class="stack mt-sm">
+                <p class="muted small">Click "Refresh Dashboard" to load your channel stats and videos.</p>
+              </div>
+            </article>
+          </section>
+        </main>
       </div>
-      <div class="btn-group">
-        <button id="clear-inspector-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
-        <button id="close-inspector-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
-      </div>
-    </div>
-    <pre id="inspector-output" class="inspector-pre">{}</pre>
-  </aside>
 
+      <!-- COLLAPSIBLE RAW API INSPECTOR -->
+      <aside id="inspector-drawer" class="inspector hidden" aria-label="Latest API response">
+        <div class="inspector-header">
+          <span id="inspector-meta" class="mono small">No requests yet</span>
+          <div class="btn-group">
+            ${renderButtons(BUTTON_GROUPS.inspector)}
+          </div>
+        </div>
+        <pre id="inspector-output" class="inspector-pre">{}</pre>
+      </aside>
+    `;
+  </script>
   <script src="/app.js"></script>
 </body>
 </html>

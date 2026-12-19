@@ -1,16 +1,14 @@
-import mongoose, {isValidObjectId} from "mongoose"
 import {User} from "../models/user.model.js"
 import { Subscription } from "../models/subscription.model.js"
 import {ApiError} from "../utils/ApiError.js"
 import {ApiResponse} from "../utils/ApiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
+import {assertValidId} from "../utils/helpers.js"
 
 
 const toggleSubscription = asyncHandler(async (req, res) => {
     const {channelId} = req.params
-    if (!isValidObjectId(channelId)) {
-        throw new ApiError(400, "Invalid channel id")
-    }
+    assertValidId(channelId, "channel")
     if (channelId === req.user._id.toString()) {
         throw new ApiError(400, "You cannot subscribe to yourself")
     }
@@ -43,9 +41,7 @@ const toggleSubscription = asyncHandler(async (req, res) => {
 // controller to return subscriber list of a channel
 const getUserChannelSubscribers = asyncHandler(async (req, res) => {
     const {channelId} = req.params
-    if (!isValidObjectId(channelId)) {
-        throw new ApiError(400, "Invalid channel id")
-    }
+    assertValidId(channelId, "channel")
 
     const subscribers = await Subscription.find({ channel: channelId })
         .populate("subscriber", "fullName username avatar")
@@ -59,9 +55,7 @@ const getUserChannelSubscribers = asyncHandler(async (req, res) => {
 // controller to return channel list to which user has subscribed
 const getSubscribedChannels = asyncHandler(async (req, res) => {
     const { subscriberId } = req.params
-    if (!isValidObjectId(subscriberId)) {
-        throw new ApiError(400, "Invalid subscriber id")
-    }
+    assertValidId(subscriberId, "subscriber")
 
     const channels = await Subscription.find({ subscriber: subscriberId })
         .populate("channel", "fullName username avatar")

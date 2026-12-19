@@ -1,14 +1,13 @@
-import mongoose, {isValidObjectId} from "mongoose"
 import {Video} from "../models/video.model.js"
-import {User} from "../models/user.model.js"
 import {ApiError} from "../utils/ApiError.js"
 import {ApiResponse} from "../utils/ApiResponse.js"
 import {asyncHandler} from "../utils/asyncHandler.js"
 import {uploadOnCloudinary} from "../utils/cloudinary.js"
+import {assertValidId, cleanupTempFiles, getMissingFields, getPaginationOptions} from "../utils/helpers.js"
 
 
 const getAllVideos = asyncHandler(async (req, res) => {
-    const { page = 1, limit = 10, query, sortBy, sortType, userId } = req.query
+    const { query, sortBy, sortType, userId } = req.query
     const filter = { isPublished: true }
 
     if (query?.trim()) {
@@ -18,14 +17,11 @@ const getAllVideos = asyncHandler(async (req, res) => {
         ]
     }
     if (userId) {
-        if (!isValidObjectId(userId)) {
-            throw new ApiError(400, "Invalid user id")
-        }
+        assertValidId(userId, "user")
         filter.owner = userId
     }
 
-    const pageNumber = Math.max(Number(page) || 1, 1)
-    const limitNumber = Math.max(Number(limit) || 10, 1)
+    const { page, limit, skip } = getPaginationOptions(req.query)
     const allowedSortFields = ["createdAt", "views", "title", "duration"]
     const sortField = allowedSortFields.includes(sortBy) ? sortBy : "createdAt"
     const sortDirection = sortType === "asc" ? 1 : -1
@@ -34,31 +30,34 @@ const getAllVideos = asyncHandler(async (req, res) => {
         Video.find(filter)
             .populate("owner", "fullName username avatar")
             .sort({ [sortField]: sortDirection })
-            .skip((pageNumber - 1) * limitNumber)
-            .limit(limitNumber),
+            .skip(skip)
+            .limit(limit),
         Video.countDocuments(filter)
     ])
 
     return res.status(200).json(new ApiResponse(200, {
         videos,
         pagination: {
-            page: pageNumber,
-            limit: limitNumber,
+            page,
+            limit,
             totalVideos,
-            totalPages: Math.ceil(totalVideos / limitNumber)
+            totalPages: Math.ceil(totalVideos / limit)
         }
     }, "Videos fetched successfully"))
 })
 
 const publishAVideo = asyncHandler(async (req, res) => {
-    const { title, description} = req.body
+    const { title, description } = req.body || {}
     const videoLocalPath = req.files?.videoFile?.[0]?.path
     const thumbnailLocalPath = req.files?.thumbnail?.[0]?.path
 
-    if (!title?.trim() || !description?.trim()) {
-        throw new ApiError(400, "Title and description are required")
+    const missingFields = getMissingFields(req.body, ["title", "description"])
+    if (missingFields.length) {
+        cleanupTempFiles(videoLocalPath, thumbnailLocalPath)
+        throw new ApiError(400, `Missing required fields: ${missingFields.join(", ")}`)
     }
     if (!videoLocalPath || !thumbnailLocalPath) {
+        cleanupTempFiles(videoLocalPath, thumbnailLocalPath)
         throw new ApiError(400, "Video file and thumbnail are required")
     }
 
@@ -85,9 +84,7 @@ const publishAVideo = asyncHandler(async (req, res) => {
 
 const getVideoById = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
 
     const video = await Video.findByIdAndUpdate(
         videoId,
@@ -106,12 +103,10 @@ const getVideoById = asyncHandler(async (req, res) => {
 
 const updateVideo = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    const { title, description } = req.body
+    const { title, description } = req.body || {}
     const thumbnailLocalPath = req.file?.path
 
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
     if (!title?.trim() && !description?.trim() && !thumbnailLocalPath) {
         throw new ApiError(400, "Provide title, description, or thumbnail")
     }
@@ -144,9 +139,7 @@ const updateVideo = asyncHandler(async (req, res) => {
 
 const deleteVideo = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
 
     const video = await Video.findOneAndDelete({
         _id: videoId,
@@ -164,9 +157,7 @@ const deleteVideo = asyncHandler(async (req, res) => {
 
 const togglePublishStatus = asyncHandler(async (req, res) => {
     const { videoId } = req.params
-    if (!isValidObjectId(videoId)) {
-        throw new ApiError(400, "Invalid video id")
-    }
+    assertValidId(videoId, "video")
 
     const video = await Video.findOne({
         _id: videoId,

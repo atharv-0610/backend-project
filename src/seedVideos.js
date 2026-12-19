@@ -1,8 +1,37 @@
 import "dotenv/config"
+import crypto from "crypto"
 import mongoose from "mongoose"
 import { DB_NAME } from "./constants.js"
 import { User } from "./models/user.model.js"
 import { Video } from "./models/video.model.js"
+
+// Sample creator channels so seeded videos belong to multiple creators (not your own account)
+const DEMO_CREATORS = [
+  {
+    username: "coastal_lens",
+    fullName: "Coastal Lens",
+    email: "coastal_lens@sample.invalid",
+    avatar: "/thumbnails/bigger-escapes.svg",
+  },
+  {
+    username: "wild_frames",
+    fullName: "Wild Frames",
+    email: "wild_frames@sample.invalid",
+    avatar: "/thumbnails/elephants-dream.svg",
+  },
+  {
+    username: "speed_lab",
+    fullName: "Speed Lab",
+    email: "speed_lab@sample.invalid",
+    avatar: "/thumbnails/tears-of-steel.svg",
+  },
+  {
+    username: "trail_studio",
+    fullName: "Trail Studio",
+    email: "trail_studio@sample.invalid",
+    avatar: "/thumbnails/road-trip.svg",
+  },
+]
 
 const CLD_DEMO = "https://res.cloudinary.com/demo/video/upload"
 
@@ -177,6 +206,25 @@ async function pickFirstWorking(urls) {
   return null
 }
 
+async function ensureDemoCreators() {
+  const creators = []
+  for (const profile of DEMO_CREATORS) {
+    let user = await User.findOne({ username: profile.username })
+    if (!user) {
+      user = await User.create({
+        username: profile.username,
+        fullName: profile.fullName,
+        email: profile.email,
+        avatar: profile.avatar,
+        password: crypto.randomBytes(24).toString("hex"),
+      })
+      console.log(`CREATED creator channel: @${user.username} (${user.fullName})`)
+    }
+    creators.push(user)
+  }
+  return creators
+}
+
 async function seedVideos() {
   if (!process.env.MONGODB_URI) {
     console.error("Missing MONGODB_URI in .env")
@@ -186,16 +234,7 @@ async function seedVideos() {
   await mongoose.connect(`${process.env.MONGODB_URI}/${DB_NAME}`)
   console.log("MongoDB connected for seeding...")
 
-  const ownerUsername = process.argv[2]?.toLowerCase()
-  const owner = ownerUsername
-    ? await User.findOne({ username: ownerUsername })
-    : await User.findOne().sort({ createdAt: 1 })
-
-  if (!owner) {
-    console.error("No user found in database. Register a user first, then run: npm run seed")
-    await mongoose.disconnect()
-    process.exit(1)
-  }
+  const creators = await ensureDemoCreators()
 
   // Remove previous long/unplayable Google sample bucket entries
   const removed = await Video.deleteMany({
@@ -207,15 +246,26 @@ async function seedVideos() {
 
   const TARGET_COUNT = 12
   let inserted = 0
+  let reassigned = 0
   let skipped = 0
   let readyCount = 0
 
-  for (const item of CATALOG) {
+  for (let i = 0; i < CATALOG.length; i++) {
     if (readyCount >= TARGET_COUNT) break
 
-    const existing = await Video.findOne({ title: item.title, owner: owner._id })
+    const item = CATALOG[i]
+    const creator = creators[readyCount % creators.length]
+    const existing = await Video.findOne({ title: item.title })
+
     if (existing) {
-      skipped++
+      if (existing.owner?.toString() !== creator._id.toString()) {
+        existing.owner = creator._id
+        await existing.save()
+        console.log(`REASSIGNED [@${creator.username}]: ${item.title}`)
+        reassigned++
+      } else {
+        skipped++
+      }
       readyCount++
       continue
     }
@@ -237,17 +287,17 @@ async function seedVideos() {
       duration: item.duration,
       views: item.views,
       isPublished: true,
-      owner: owner._id,
+      owner: creator._id,
     })
 
     const format = workingVideo.includes(".webm") ? "WebM" : "MP4"
-    console.log(`ADDED [${format}]: ${item.title}`)
+    console.log(`ADDED [${format} | @${creator.username}]: ${item.title}`)
     inserted++
     readyCount++
   }
 
   console.log(
-    `Done! ${inserted} new playable video(s) added for @${owner.username} (${skipped} already existed, ${readyCount} total ready).`
+    `Done! ${inserted} added, ${reassigned} reassigned to demo creators, ${skipped} already up to date (${readyCount} total across ${creators.length} creators).`
   )
   await mongoose.disconnect()
 }

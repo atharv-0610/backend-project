@@ -10,20 +10,24 @@ const __dirname = path.dirname(__filename)
 const publicDir = path.resolve(__dirname, "../public")
 
 const app = express()
+const apiBase = process.env.API_BASE || "/api/v1"
+const bodyLimit = process.env.BODY_LIMIT || "16kb"
+const allowedOrigins = process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
+    : []
 
 app.use(cors({
-    origin: process.env.CORS_ORIGIN,
+    origin: allowedOrigins.length ? allowedOrigins : true,
     credentials: true
 }))
 
-app.use(express.json({limit: "16kb"}))
-app.use(express.urlencoded({extended: true, limit: "16kb"}))
+app.use(express.json({ limit: bodyLimit }))
+app.use(express.urlencoded({ extended: true, limit: bodyLimit }))
 app.use(express.static(publicDir))
 app.use(cookieParser())
 
-
-//routes import
-import userRouter from './routes/user.routes.js'
+// routes import
+import userRouter from "./routes/user.routes.js"
 import healthcheckRouter from "./routes/healthcheck.routes.js"
 import tweetRouter from "./routes/tweet.routes.js"
 import subscriptionRouter from "./routes/subscription.routes.js"
@@ -33,18 +37,24 @@ import likeRouter from "./routes/like.routes.js"
 import playlistRouter from "./routes/playlist.routes.js"
 import dashboardRouter from "./routes/dashboard.routes.js"
 
-//routes declaration
-app.use("/api/v1/healthcheck", healthcheckRouter)
-app.use("/api/v1/users", userRouter)
-app.use("/api/v1/tweets", tweetRouter)
-app.use("/api/v1/subscriptions", subscriptionRouter)
-app.use("/api/v1/videos", videoRouter)
-app.use("/api/v1/comments", commentRouter)
-app.use("/api/v1/likes", likeRouter)
-app.use("/api/v1/playlist", playlistRouter)
-app.use("/api/v1/dashboard", dashboardRouter)
+// Dynamic route registration from one config list
+const apiRoutes = [
+    ["/healthcheck", healthcheckRouter],
+    ["/users", userRouter],
+    ["/tweets", tweetRouter],
+    ["/subscriptions", subscriptionRouter],
+    ["/videos", videoRouter],
+    ["/comments", commentRouter],
+    ["/likes", likeRouter],
+    ["/playlist", playlistRouter],
+    ["/dashboard", dashboardRouter]
+]
 
-app.use((req, res, next) => {
+for (const [routePath, router] of apiRoutes) {
+    app.use(`${apiBase}${routePath}`, router)
+}
+
+app.use((req, res) => {
     res.status(404).json({
         success: false,
         statusCode: 404,
@@ -53,7 +63,5 @@ app.use((req, res, next) => {
 })
 
 app.use(errorHandler)
-
-// http://localhost:8000/api/v1/users/register
 
 export { app }

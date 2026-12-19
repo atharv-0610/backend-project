@@ -5,15 +5,7 @@ import {uploadOnCloudinary} from "../utils/cloudinary.js"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from "jsonwebtoken"
 import mongoose from "mongoose";
-import fs from "fs";
-
-const cleanupTempFiles = (...paths) => {
-    for (const filePath of paths) {
-        if (filePath && fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
-    }
-};
+import { cleanupTempFiles, getCookieOptions, getMissingFields } from "../utils/helpers.js";
 
 
 const generateAccessAndRefereshTokens = async(userId) =>{
@@ -53,10 +45,7 @@ const registerUser = asyncHandler( async (req, res) => {
         coverImageLocalPath = req.files.coverImage[0].path
     }
 
-    const requiredFields = { fullName, email, username, password }
-    const missingFields = Object.entries(requiredFields)
-        .filter(([, value]) => typeof value !== "string" || !value.trim())
-        .map(([name]) => name)
+    const missingFields = getMissingFields(req.body, ["fullName", "email", "username", "password"])
 
     if (missingFields.length) {
         cleanupTempFiles(avatarLocalPath, coverImageLocalPath)
@@ -157,10 +146,7 @@ const loginUser = asyncHandler(async (req, res) =>{
 
     const loggedInUser = await User.findById(user._id).select("-password -refreshToken")
 
-    const options = {
-        httpOnly: true,
-        secure: true
-    }
+    const options = getCookieOptions()
 
     return res
     .status(200)
@@ -191,10 +177,7 @@ const logoutUser = asyncHandler(async(req, res) => {
         }
     )
 
-    const options = {
-        httpOnly: true,
-        secure: true
-    }
+    const options = getCookieOptions()
 
     return res
     .status(200)
@@ -227,10 +210,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
             
         }
     
-        const options = {
-            httpOnly: true,
-            secure: true
-        }
+        const options = getCookieOptions()
     
         const {accessToken, refreshToken} = await generateAccessAndRefereshTokens(user._id)
     
@@ -252,7 +232,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 })
 
 const changeCurrentPassword = asyncHandler(async(req, res) => {
-    const {oldPassword, newPassword} = req.body
+    const {oldPassword, newPassword} = req.body || {}
 
     if (!oldPassword || !newPassword) {
         throw new ApiError(400, "Old and new passwords are required")
@@ -285,11 +265,8 @@ const getCurrentUser = asyncHandler(async(req, res) => {
 })
 
 const updateAccountDetails = asyncHandler(async(req, res) => {
-    const {fullName, email} = req.body
-    const missingFields = [
-        !fullName?.trim() && "fullName",
-        !email?.trim() && "email"
-    ].filter(Boolean)
+    const {fullName, email} = req.body || {}
+    const missingFields = getMissingFields(req.body, ["fullName", "email"])
 
     if (missingFields.length) {
         throw new ApiError(
