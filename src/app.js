@@ -1,6 +1,13 @@
 import express from "express"
 import cors from "cors"
 import cookieParser from "cookie-parser"
+import path from "path"
+import { fileURLToPath } from "url"
+import { errorHandler } from "./middlewares/error.middleware.js"
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const publicDir = path.resolve(__dirname, "../public")
 
 const app = express()
 
@@ -11,7 +18,7 @@ app.use(cors({
 
 app.use(express.json({limit: "16kb"}))
 app.use(express.urlencoded({extended: true, limit: "16kb"}))
-app.use(express.static("public"))
+app.use(express.static(publicDir))
 app.use(cookieParser())
 
 
@@ -36,6 +43,16 @@ app.use("/api/v1/comments", commentRouter)
 app.use("/api/v1/likes", likeRouter)
 app.use("/api/v1/playlist", playlistRouter)
 app.use("/api/v1/dashboard", dashboardRouter)
+
+app.use((req, res, next) => {
+    res.status(404).json({
+        success: false,
+        statusCode: 404,
+        message: `Route ${req.originalUrl} not found`
+    })
+})
+
+app.use(errorHandler)
 
 // http://localhost:8000/api/v1/users/register
 

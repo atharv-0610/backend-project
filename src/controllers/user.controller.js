@@ -5,6 +5,15 @@ import {uploadOnCloudinary} from "../utils/cloudinary.js"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from "jsonwebtoken"
 import mongoose from "mongoose";
+import fs from "fs";
+
+const cleanupTempFiles = (...paths) => {
+    for (const filePath of paths) {
+        if (filePath && fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+        }
+    }
+};
 
 
 const generateAccessAndRefereshTokens = async(userId) =>{
@@ -20,6 +29,7 @@ const generateAccessAndRefereshTokens = async(userId) =>{
 
 
     } catch (error) {
+        console.error("TOKEN GENERATION ERROR:", error)
         throw new ApiError(500, "Something went wrong while generating referesh and access token")
     }
 }
@@ -36,52 +46,59 @@ const registerUser = asyncHandler( async (req, res) => {
     // return res
 
 
-    const {fullName, email, username, password } = req.body
-    //console.log("email: ", email);
-
-    if (
-        [fullName, email, username, password].some((field) => field?.trim() === "")
-    ) {
-        throw new ApiError(400, "All fields are required")
-    }
-
-    const existedUser = await User.findOne({
-        $or: [{ username }, { email }]
-    })
-
-    if (existedUser) {
-        throw new ApiError(409, "User with email or username already exists")
-    }
-    //console.log(req.files);
-
-    const avatarLocalPath = req.files?.avatar[0]?.path;
-    //const coverImageLocalPath = req.files?.coverImage[0]?.path;
-
+    const {fullName, email, username, password } = req.body || {}
+    const avatarLocalPath = req.files?.avatar?.[0]?.path;
     let coverImageLocalPath;
     if (req.files && Array.isArray(req.files.coverImage) && req.files.coverImage.length > 0) {
         coverImageLocalPath = req.files.coverImage[0].path
     }
-    
+
+    const requiredFields = { fullName, email, username, password }
+    const missingFields = Object.entries(requiredFields)
+        .filter(([, value]) => typeof value !== "string" || !value.trim())
+        .map(([name]) => name)
+
+    if (missingFields.length) {
+        cleanupTempFiles(avatarLocalPath, coverImageLocalPath)
+        throw new ApiError(
+            400,
+            `Missing required fields: ${missingFields.join(", ")}`
+        )
+    }
+
+    const normalizedFullName = fullName.trim()
+    const normalizedEmail = email.trim().toLowerCase()
+    const normalizedUsername = username.trim().toLowerCase()
+
+    const existedUser = await User.findOne({
+        $or: [{ username: normalizedUsername }, { email: normalizedEmail }]
+    })
+
+    if (existedUser) {
+        cleanupTempFiles(avatarLocalPath, coverImageLocalPath)
+        throw new ApiError(409, "User with email or username already exists")
+    }
 
     if (!avatarLocalPath) {
+        cleanupTempFiles(coverImageLocalPath)
         throw new ApiError(400, "Avatar file is required")
     }
 
     const avatar = await uploadOnCloudinary(avatarLocalPath)
     const coverImage = await uploadOnCloudinary(coverImageLocalPath)
 
-    if (!avatar) {
+    if (!avatar?.url) {
         throw new ApiError(400, "Avatar file is required")
     }
    
 
     const user = await User.create({
-        fullName,
+        fullName: normalizedFullName,
         avatar: avatar.url,
         coverImage: coverImage?.url || "",
-        email, 
+        email: normalizedEmail, 
         password,
-        username: username.toLowerCase()
+        username: normalizedUsername
     })
 
     const createdUser = await User.findById(user._id).select(
@@ -93,7 +110,7 @@ const registerUser = asyncHandler( async (req, res) => {
     }
 
     return res.status(201).json(
-        new ApiResponse(200, createdUser, "User registered Successfully")
+        new ApiResponse(201, createdUser, "User registered Successfully")
     )
 
 } )
@@ -106,21 +123,24 @@ const loginUser = asyncHandler(async (req, res) =>{
     //access and referesh token
     //send cookie
 
-    const {email, username, password} = req.body
-    console.log(email);
+    const {email, username, password} = req.body || {}
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : ""
+    const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : ""
 
-    if (!username && !email) {
+    if (!normalizedUsername && !normalizedEmail) {
         throw new ApiError(400, "username or email is required")
     }
-    
-    // Here is an alternative of above code based on logic discussed in video:
-    // if (!(username || email)) {
-    //     throw new ApiError(400, "username or email is required")
-        
-    // }
+
+    if (typeof password !== "string" || !password) {
+        throw new ApiError(400, "Password is required")
+    }
+
+    const lookupQuery = []
+    if (normalizedUsername) lookupQuery.push({ username: normalizedUsername })
+    if (normalizedEmail) lookupQuery.push({ email: normalizedEmail })
 
     const user = await User.findOne({
-        $or: [{username}, {email}]
+        $or: lookupQuery
     })
 
     if (!user) {
@@ -184,7 +204,7 @@ const logoutUser = asyncHandler(async(req, res) => {
 })
 
 const refreshAccessToken = asyncHandler(async (req, res) => {
-    const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken
+    const incomingRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken
 
     if (!incomingRefreshToken) {
         throw new ApiError(401, "unauthorized request")
@@ -212,16 +232,16 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
             secure: true
         }
     
-        const {accessToken, newRefreshToken} = await generateAccessAndRefereshTokens(user._id)
+        const {accessToken, refreshToken} = await generateAccessAndRefereshTokens(user._id)
     
         return res
         .status(200)
         .cookie("accessToken", accessToken, options)
-        .cookie("refreshToken", newRefreshToken, options)
+        .cookie("refreshToken", refreshToken, options)
         .json(
             new ApiResponse(
                 200, 
-                {accessToken, refreshToken: newRefreshToken},
+                {accessToken, refreshToken},
                 "Access token refreshed"
             )
         )
@@ -234,7 +254,9 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 const changeCurrentPassword = asyncHandler(async(req, res) => {
     const {oldPassword, newPassword} = req.body
 
-    
+    if (!oldPassword || !newPassword) {
+        throw new ApiError(400, "Old and new passwords are required")
+    }
 
     const user = await User.findById(req.user?._id)
     const isPasswordCorrect = await user.isPasswordCorrect(oldPassword)
@@ -264,9 +286,16 @@ const getCurrentUser = asyncHandler(async(req, res) => {
 
 const updateAccountDetails = asyncHandler(async(req, res) => {
     const {fullName, email} = req.body
+    const missingFields = [
+        !fullName?.trim() && "fullName",
+        !email?.trim() && "email"
+    ].filter(Boolean)
 
-    if (!fullName || !email) {
-        throw new ApiError(400, "All fields are required")
+    if (missingFields.length) {
+        throw new ApiError(
+            400,
+            `Missing required fields: ${missingFields.join(", ")}`
+        )
     }
 
     const user = await User.findByIdAndUpdate(
@@ -297,7 +326,7 @@ const updateUserAvatar = asyncHandler(async(req, res) => {
 
     const avatar = await uploadOnCloudinary(avatarLocalPath)
 
-    if (!avatar.url) {
+    if (!avatar?.url) {
         throw new ApiError(400, "Error while uploading on avatar")
         
     }
@@ -331,8 +360,8 @@ const updateUserCoverImage = asyncHandler(async(req, res) => {
 
     const coverImage = await uploadOnCloudinary(coverImageLocalPath)
 
-    if (!coverImage.url) {
-        throw new ApiError(400, "Error while uploading on avatar")
+    if (!coverImage?.url) {
+        throw new ApiError(400, "Error while uploading cover image")
         
     }
 
@@ -474,7 +503,7 @@ const getWatchHistory = asyncHandler(async(req, res) => {
     .json(
         new ApiResponse(
             200,
-            user[0].watchHistory,
+            user[0]?.watchHistory || [],
             "Watch history fetched successfully"
         )
     )
