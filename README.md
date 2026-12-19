@@ -216,6 +216,7 @@ All routes are mounted under `/api/v1`. Protected routes accept either an `acces
 ```text
 .
 ├── docs/
+│   ├── QUICK_EXPLAIN.md     # 1 to 2 line viva/interview notes for every function
 │   └── STUDY_NOTES.md       # Playlist-aligned study guide and revision notes
 ├── public/
 │   ├── index.html           # Browser frontend markup
@@ -242,6 +243,8 @@ All routes are mounted under `/api/v1`. Protected routes accept either an `acces
 ## Study Notes and Learning Material
 
 Structured learning notes aligned with the [Chai aur Javascript Backend playlist](https://youtube.com/playlist?list=PLu71SKxNbfoBGh_8p_NS-ZAh6v7HhYqHW&si=Z_NBvgNktHrshXng) and mapped directly to files in this repo are in [docs/STUDY_NOTES.md](docs/STUDY_NOTES.md).
+
+For short 1 to 2 line interview and viva notes listing every function and where it is used, see [docs/QUICK_EXPLAIN.md](docs/QUICK_EXPLAIN.md).
 
 Topics covered in the study notes:
 
